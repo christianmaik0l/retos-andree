@@ -783,10 +783,52 @@
           <div class="robux-av">${avImg(esViernes() || S.examUnlock ? "emocionado" : "pensando", 130)}</div>
         </a>
         <a class="tile b-monito" href="#/lectura" aria-label="Ir a practicar lectura">${monitoHTML()}</a>
+        <section class="tile b-clima" aria-labelledby="clima-t">
+          <div class="clima-top"><div><span class="eyebrow">Clima en Tijuana</span><h2 id="clima-t">Esta semana</h2></div><p class="clima-ahora" id="climaAhora"></p></div>
+          <ol class="clima-dias" id="climaDias"><li class="small muted">Cargando el pronóstico…</li></ol>
+          <p class="small muted" style="margin:10px 0 0">Pronóstico: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0). Se actualiza cada 30 minutos.</p>
+        </section>
       </div>`;
+    pintarClima();
     $("#oir-pdd").onclick = () => reproducirLista([`audio/palabras/palabra-${String(D.palabras.indexOf(p) + 1).padStart(2, "0")}-${slugAudio(p.p)}.mp3`], `${p.p}. ${p.def} Por ejemplo: ${p.ej}`, 0.85);
     activarMonito(app, true);
   }
+  // ---------- Clima de Tijuana (Open-Meteo, sin llave) ----------
+  const CLIMA_URL = "https://api.open-meteo.com/v1/forecast?latitude=32.5149&longitude=-117.0382&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max&timezone=America%2FTijuana&forecast_days=7";
+  const CLIMA_KEY = "andree-clima-v1";
+  const DIAS_SEM = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+  function climaInfo(c) {
+    if (c === 0) return ["☀️", "Soleado"]; if (c <= 2) return ["🌤️", "Algo nublado"]; if (c === 3) return ["☁️", "Nublado"];
+    if (c === 45 || c === 48) return ["🌫️", "Neblina"]; if (c >= 51 && c <= 57) return ["🌦️", "Llovizna"];
+    if ((c >= 61 && c <= 67) || (c >= 80 && c <= 82)) return ["🌧️", "Lluvia"]; if ((c >= 71 && c <= 77) || c === 85 || c === 86) return ["🌨️", "Nieve"];
+    if (c >= 95) return ["⛈️", "Tormenta"]; return ["🌤️", "Variable"];
+  }
+  function climaConsejo(mx, mn, ll, vi) {
+    if (ll >= 60) return "Lleva paraguas"; if (ll >= 35) return "Puede llover"; if (vi >= 35) return "Mucho viento";
+    if (mn <= 8) return "Ponte chamarra"; if (mx >= 30) return "Toma mucha agua"; if (mn <= 12) return "Sudadera temprano"; return "Buen día para salir";
+  }
+  async function pintarClima() {
+    let c = null; try { c = JSON.parse(localStorage.getItem(CLIMA_KEY) || "null"); } catch { }
+    if (c) dibujarClima(c.data);
+    if (c && Date.now() - c.at < 30 * 60e3) return;
+    let data = null;
+    for (const u of (NUBE ? ["/api/clima", CLIMA_URL] : [CLIMA_URL])) { try { const r = await fetch(u, { cache: "no-store" }); if (r.ok) { data = await r.json(); if (data && data.daily) break; } } catch { } }
+    if (!data || !data.daily) { if (!c && $("#climaDias")) $("#climaDias").innerHTML = '<li class="small muted">No pudimos cargar el clima. Revisa el internet.</li>'; return; }
+    try { localStorage.setItem(CLIMA_KEY, JSON.stringify({ at: Date.now(), data })); } catch { }
+    dibujarClima(data);
+  }
+  function dibujarClima(d) {
+    const box = $("#climaDias"), ah = $("#climaAhora"); if (!box || !d || !d.daily) return;
+    const t = d.daily;
+    if (ah && d.current) { const [e, n] = climaInfo(d.current.weather_code); ah.innerHTML = `<span class="clima-big">${e}</span><b>${Math.round(d.current.temperature_2m)}°C</b><span>Ahorita · ${n}</span>`; }
+    box.innerHTML = t.time.map((dia, i) => {
+      const [e, n] = climaInfo(t.weather_code[i]), mx = Math.round(t.temperature_2m_max[i]), mn = Math.round(t.temperature_2m_min[i]);
+      const ll = (t.precipitation_probability_max || [])[i] ?? 0, vi = Math.round((t.wind_speed_10m_max || [])[i] ?? 0);
+      const f = new Date(dia + "T12:00:00"), nom = i === 0 ? "Hoy" : i === 1 ? "Mañana" : DIAS_SEM[f.getDay()];
+      return `<li class="${i === 0 ? "hoy" : ""}"><b>${nom}</b><span class="clima-e" role="img" aria-label="${n}">${e}</span><span class="clima-t"><b>${mx}°</b> ${mn}°</span><span class="small muted">💧 ${ll}%</span><span class="clima-tip">${climaConsejo(mx, mn, ll, vi)}</span></li>`;
+    }).join("");
+  }
+
   function ultimaLectura() {
     const l = S.lecturas[S.lecturas.length - 1];
     return l ? `<p class="small" style="margin:0">Última lectura: <b>${l.prec}%</b> de precisión en «${esc(l.titulo)}».</p>` : "";

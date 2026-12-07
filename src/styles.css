@@ -173,6 +173,22 @@ main { flex: 1; width: 100%; max-width: 1120px; margin: 0 auto; padding: clamp(1
 .b-full { grid-column: 1 / -1; }
 .b-mitad { grid-column: span 3; }
 .b-resumen { grid-column: span 3; grid-row: span 2; }
+/* Clima */
+.b-clima { grid-column: 1 / -1; background: linear-gradient(150deg, rgba(56,189,248,.28), rgba(255,255,255,.55) 60%), var(--vidrio); }
+.clima-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.clima-top h2 { margin: 2px 0 0; }
+.clima-ahora { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--tinta-2); font-weight: 700; }
+.clima-ahora b { font-family: var(--titulo); font-size: 2.4rem; color: var(--tinta); line-height: 1; }
+.clima-big { font-size: 2.2rem; }
+.clima-dias { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
+.clima-dias li { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 8px; border-radius: var(--radio-sm); background: rgba(255,255,255,.75); text-align: center; transition: transform .18s ease; }
+.clima-dias li:hover { transform: translateY(-2px); }
+.clima-dias li.hoy { box-shadow: 0 0 0 2px var(--indigo-2); }
+.clima-e { font-size: 2rem; line-height: 1.2; }
+.clima-t b { font-family: var(--titulo); font-size: 1.3rem; }
+.clima-tip { margin-top: 4px; font-size: .78rem; font-weight: 800; background: var(--ambar-claro); border-radius: 8px; padding: 3px 6px; }
+@media (max-width: 1000px) { .clima-dias { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .clima-dias { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 900px) {
   .bento { grid-template-columns: repeat(2, 1fr); gap: 12px; }
   .b-hero, .b-palabra, .accion, .b-nivel, .b-prec, .b-robux, .b-monito, .b-mitad, .b-resumen { grid-column: 1 / -1; grid-row: auto; }
