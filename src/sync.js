@@ -2,7 +2,7 @@
    Lo usan la página (navegador) y la función de Netlify (/api/estado), así ambos fusionan igual. */
 (function (g) {
   "use strict";
-  const LISTAS = ["log", "lecturas", "respuestas", "canjes", "examenes"];
+  const LISTAS = ["log", "lecturas", "respuestas", "canjes", "examenes", "ejercicios"];
   const ESCALARES = ["nivel", "nivelMax", "retosNivel", "examUnlock", "racha", "ajustes", "aciertos", "intentos"];
   const MAX_RETOS = 90;
 

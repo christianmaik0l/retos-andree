@@ -40,7 +40,7 @@
   const BASE = {
     v: 1, puntos: 0, totales: 0, nivel: 1, nivelMax: 1, retosNivel: 0,
     racha: { ultima: null, dias: 0 }, retos: {}, lecturas: [], respuestas: [], canjes: [], examenes: [],
-    examUnlock: false, hechas: {}, log: [], aciertos: 0, intentos: 0,
+    examUnlock: false, hechas: {}, log: [], ejercicios: [], aciertos: 0, intentos: 0,
     epoca: 0, tsEsc: 0,
     ajustes: { tasa: 20, pinHash: PIN_INICIAL }
   };
@@ -80,7 +80,12 @@
     guardar();
     if (n > 0) toast(`+${n} puntos · ${motivo}`);
   }
-  function registrarIntento(ok) { S.intentos++; if (ok) S.aciertos++; }
+  // Cada ejercicio queda registrado para el reporte de papás (tipo, si salió al primer intento y qué se practicó).
+  function registrarIntento(ok, tipo, item, ctx) {
+    S.intentos++; if (ok) S.aciertos++;
+    if (!tipo) return;
+    (S.ejercicios ||= []).push({ id: nuevoId(), f: new Date().toISOString(), tipo, ok: !!ok, item: String(item || "").slice(0, 120), examen: ctx && ctx.modo === "examen" ? true : undefined });
+  }
 
   function pintarChips() {
     $("#chip-nivel").textContent = `Nivel ${S.nivel} · ${nivelInfo().nombre}`;
@@ -222,6 +227,23 @@
     if (ttsOk) speechSynthesis.cancel();
   }
   // Reproduce la grabación de una lectura; si no existe o falla, usa la voz del navegador.
+  // Reproduce grabaciones en orden; si alguna falla, usa la voz del navegador con el texto indicado.
+  const slugAudio = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  function reproducirLista(urls, textoRespaldo, rate = 0.8) {
+    callar();
+    let i = 0;
+    const siguiente = () => {
+      if (i >= urls.length) { audioActual = null; return; }
+      const a = new Audio(urls[i++]); audioActual = a;
+      a.onended = () => { if (audioActual === a) siguiente(); };
+      a.play().catch(() => { if (audioActual === a) { audioActual = null; hablar(textoRespaldo, rate); } });
+    };
+    siguiente();
+  }
+  function audioDictado(nivel, idx) {
+    const w = D.dictado[nivel][idx];
+    return `audio/dictado/dictado-n${nivel}-${String(idx + 1).padStart(2, "0")}-${slugAudio(w.w)}`;
+  }
   function leerEnVoz(L, alTerminar) {
     callar();
     const conAudio = (D.audiosLectura || []).includes(L.id);
@@ -411,16 +433,18 @@
         <div class="row" style="margin-top:16px"><button class="btn btn-verde" id="comp">Comprobar</button></div>
         <div id="fb"></div>`;
       activarTeclado(el);
-      $("#oir", el).onclick = () => hablar(w.w, 0.7);
-      $("#oir2", el).onclick = () => hablar(`${w.w}. ${w.ctx} ${w.w}.`, 0.8);
+      const base = audioDictado(it.nivel, it.idx);
+      const oirPalabra = () => reproducirLista([`${base}.mp3`], w.w, 0.7);
+      $("#oir", el).onclick = oirPalabra;
+      $("#oir2", el).onclick = () => reproducirLista([`${base}.mp3`, `${base}-oracion.mp3`, `${base}.mp3`], `${w.w}. ${w.ctx} ${w.w}.`, 0.8);
       const va = $("#ver-adulto", el); if (va) va.onclick = () => pedirPin("Para mostrar la palabra del dictado.", () => toast(`Dicta: «${w.w}». ${w.ctx}`));
-      setTimeout(() => hablar(w.w, 0.7), 350);
+      setTimeout(oirPalabra, 350);
       const inp = $("#resp", el);
       const comp = () => {
         const r = inp.value.trim().toLowerCase();
         if (!r) { toast("Primero escribe la palabra."); inp.focus(); return; }
         if (r === w.w) {
-          registrarIntento(intento === 0);
+          registrarIntento(intento === 0, "dictado", w.w, ctx);
           const pts = intento === 0 ? PTS.dictado : PTS.dictado2;
           return cerrarPaso(el, ctx, { clase: "ok", html: `<span class="grande">¡Perfecto! ✅</span>«${esc(w.w)}» está escrita sin errores.`, r: { aciertos: intento === 0 ? 1 : 0, total: 1 }, pts, motivo: "Dictado", emo: intento ? "alivio" : undefined });
         }
@@ -430,7 +454,7 @@
           $("#fb", el).innerHTML = fbAv("casi", casi ? "ups" : "pensando", `${casi ? "<b>¡Casi!</b> Las letras están bien, pero revisa los acentos y la diéresis." : "<b>Revisa con calma.</b> Escúchala otra vez y fíjate en cada letra."} Tienes otro intento.`);
           inp.focus(); inp.select(); return;
         }
-        registrarIntento(false);
+        registrarIntento(false, "dictado", w.w, ctx);
         cerrarPaso(el, ctx, { clase: "mal", html: `<span class="grande">Se escribe: ${esc(w.w)}</span>Tú escribiste: «${esc(r)}». Cópiala en tu cuaderno tres veces para recordarla.`, r: { aciertos: 0, total: 1 }, pts: 0 });
       };
       $("#comp", el).onclick = comp; inp.onkeydown = (e) => { if (e.key === "Enter") comp(); };
@@ -447,7 +471,7 @@
         <div id="fb"></div>`;
       $$(".op", el).forEach((b) => (b.onclick = () => {
         const k = +b.dataset.k, ok = k === e.a;
-        registrarIntento(ok);
+        registrarIntento(ok, "elige", e.ops[e.a], ctx);
         if (ctx.modo !== "examen") { b.classList.add(ok ? "ok" : "mal"); $$(".op", el)[e.a].classList.add("ok"); }
         $(".huecos b", el).textContent = e.ops[e.a];
         cerrarPaso(el, ctx, { clase: ok ? "ok" : "mal", html: `<span class="grande">${ok ? "¡Correcto! ✅" : "Esta vez no."}</span>${esc(e.tip)}`, r: { aciertos: ok ? 1 : 0, total: 1 }, pts: ok ? PTS.elige : 0, motivo: "Elige la correcta" });
@@ -470,7 +494,7 @@
         const r = normTexto(inp.value);
         if (!r) { toast("Escribe la oración corregida."); return; }
         if (c.bien.includes(r)) {
-          registrarIntento(intento === 0);
+          registrarIntento(intento === 0, "corregir", c.bien[0], ctx);
           return cerrarPaso(el, ctx, { clase: "ok", html: `<span class="grande">¡Excelente! ✅</span>${esc(c.tip)}`, r: { aciertos: intento === 0 ? 1 : 0, total: 1 }, pts: intento === 0 ? PTS.corregir : PTS.corregir2, motivo: "Oración corregida", emo: intento ? "alivio" : undefined });
         }
         if (intento === 0 && ctx.modo !== "examen") {
@@ -478,7 +502,7 @@
           $("#fb", el).innerHTML = fbAv("casi", "pensando", `<b>Pista:</b> ${esc(c.tip)}<div class="diff" style="margin-top:8px">Revisa lo marcado: ${diffPalabras(r, c.bien[0])}</div>`);
           inp.focus(); return;
         }
-        registrarIntento(false);
+        registrarIntento(false, "corregir", c.bien[0], ctx);
         cerrarPaso(el, ctx, { clase: "mal", html: `<span class="grande">Así queda:</span><span style="font-size:1.3rem">${esc(c.bien[0])}</span><br><span class="small">${esc(c.tip)}</span>`, r: { aciertos: 0, total: 1 }, pts: 0 });
       };
       $("#comp", el).onclick = comp; inp.onkeydown = (e) => { if (e.key === "Enter") comp(); };
@@ -510,7 +534,7 @@
         if (mezcla.length) { toast("Usa todas las palabras."); return; }
         const r = resp.map((m) => m.t).join(" ");
         if (r === oracion) {
-          registrarIntento(intento === 0);
+          registrarIntento(intento === 0, "ordenar", oracion, ctx);
           return cerrarPaso(el, ctx, { clase: "ok", html: `<span class="grande">¡Muy bien! ✅</span>${esc(oracion)}`, r: { aciertos: intento === 0 ? 1 : 0, total: 1 }, pts: intento === 0 ? PTS.ordenar : PTS.ordenar2, motivo: "Oración ordenada", emo: intento ? "alivio" : undefined });
         }
         if (intento === 0 && ctx.modo !== "examen") {
@@ -518,7 +542,7 @@
           $("#fb", el).innerHTML = fbAv("casi", "confundido", `<b>Todavía no.</b> Lee tu oración en voz alta: ¿tiene sentido? Empieza con la palabra que lleva mayúscula: <b>${esc(tokens[0])}</b>.`);
           return;
         }
-        registrarIntento(false);
+        registrarIntento(false, "ordenar", oracion, ctx);
         cerrarPaso(el, ctx, { clase: "mal", html: `<span class="grande">Así queda:</span>${esc(oracion)}`, r: { aciertos: 0, total: 1 }, pts: 0 });
       };
     },
@@ -597,7 +621,7 @@
           <div class="ops ops-texto">${P.ops.map((o, j) => `<button class="op" data-k="${j}">${esc(o)}</button>`).join("")}</div>
           <div id="fb"></div>`;
         $$(".op", el).forEach((b) => (b.onclick = () => {
-          const ok = +b.dataset.k === P.a; registrarIntento(ok);
+          const ok = +b.dataset.k === P.a; registrarIntento(ok, "comp-" + P.t, L.titulo, ctx);
           acum.total++; if (ok) acum.aciertos++;
           $$(".op", el).forEach((x) => (x.disabled = true));
           if (!soloPreg) { b.classList.add(ok ? "ok" : "mal"); $$(".op", el)[P.a].classList.add("ok"); if (ok) { sumar(PTS.pregunta, "Comprensión"); acum.pts += PTS.pregunta; } }
@@ -703,59 +727,65 @@
 
   function vistaInicio() {
     const p = palabraDelDia(); const r = S.retos[hoy()];
-    const estadoReto = !r ? `${8} pasos · ~20 min` : r.completado ? "✓ ¡Completado hoy!" : `Vas en el paso ${r.paso + 1} de ${r.items.length}`;
+    const estadoReto = !r ? "8 pasos · ~20 min" : r.completado ? "✓ Completado hoy" : `Vas en el paso ${r.paso + 1} de ${r.items.length}`;
     const fecha = new Date().toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long" });
     const pv = proximoViernes();
     const prog = Math.min(S.retosNivel, RETOS_PARA_EXAMEN);
+    const racha = S.racha.ultima === hoy() || S.racha.ultima === ayer() ? S.racha.dias : 0;
+    const prec = S.intentos ? Math.round((S.aciertos / S.intentos) * 100) : null;
+    const ul = S.lecturas[S.lecturas.length - 1];
     app.innerHTML = `
-      <section class="hero">
-        <div class="hero-saludo">
-          <div class="hero-av">${avImg(r && r.completado ? "orgulloso" : "saluda", 170)}</div>
-          <div>
-          <h1>¡Hola, Andree!</h1>
-          <p>Hoy es ${esc(fecha)}. Lee con calma, escribe con cuidado y gana Robux.</p>
-          <div class="hero-stats">
-            <span class="hero-stat">🔥 Racha: ${pl(S.racha.ultima === hoy() || S.racha.ultima === ayer() ? S.racha.dias : 0, "día", "días")}</span>
-            <span class="hero-stat">⭐ ${S.puntos.toLocaleString("es-MX")} puntos</span>
-            <span class="hero-stat">R$ ${robux()} Robux</span>
+      <div class="bento">
+        <section class="tile b-hero">
+          <div class="hero-av">${avImg(r && r.completado ? "orgulloso" : "saluda", 200)}</div>
+          <div class="hero-txt">
+            <span class="eyebrow">${esc(fecha)}</span>
+            <h1>¡Hola, Andree!</h1>
+            <p>Lee con calma, escribe con cuidado y gana Robux.</p>
+            <a class="btn btn-primario" href="#/reto">${r && r.completado ? "Ver mi reto de hoy" : r && r.paso ? "Continuar mi reto" : "Empezar el reto de hoy"} →</a>
           </div>
-          </div>
-        </div>
-        <article class="palabra" aria-labelledby="pdd">
-          <span class="tag">Palabra del día</span>
+        </section>
+
+        <article class="tile b-palabra" aria-labelledby="pdd">
+          <span class="eyebrow">Palabra del día</span>
           <p class="palabra-p" id="pdd">${esc(p.p)}</p>
           <div class="palabra-cat">${esc(p.cat)}</div>
-          <p><b>Significa:</b> ${esc(p.def)}</p>
-          <p class="palabra-ej">${esc(p.ej)}</p>
-          <button class="btn btn-sm" id="oir-pdd">🔊 Escuchar</button>
+          <p>${esc(p.def)}</p>
+          <p class="palabra-ej">«${esc(p.ej)}»</p>
+          <button class="btn btn-sm btn-vidrio" id="oir-pdd">🔊 Escuchar</button>
         </article>
-      </section>
 
-      <section class="acciones" aria-label="¿Qué quieres hacer?">
-        <a class="accion accion-reto" href="#/reto"><span class="ico" aria-hidden="true">🏆</span><strong>Reto de hoy</strong><span>Dictado, oraciones, lectura y papel</span><span class="estado">${estadoReto}</span></a>
-        <a class="accion accion-lectura" href="#/lectura"><span class="ico" aria-hidden="true">📖</span><strong>Practicar lectura</strong><span>Lee en voz alta y responde</span><span class="estado">${D.lecturas.filter((l) => l.nivel <= S.nivelMax).length} lecturas</span></a>
-        <a class="accion accion-escritura" href="#/escritura"><span class="ico" aria-hidden="true">✏️</span><strong>Practicar escritura</strong><span>Ortografía, signos y letra a mano</span><span class="estado">5 tipos de ejercicio</span></a>
-      </section>
+        <a class="tile accion accion-reto" href="#/reto"><span class="ico" aria-hidden="true">🏆</span><strong>Reto de hoy</strong><span>Dictado, oraciones, lectura y papel</span><span class="estado">${estadoReto}</span></a>
+        <a class="tile accion accion-lectura" href="#/lectura"><span class="ico" aria-hidden="true">📖</span><strong>Practicar lectura</strong><span>Lee en voz alta y responde</span><span class="estado">${D.lecturas.filter((l) => l.nivel <= S.nivelMax).length} lecturas</span></a>
+        <a class="tile accion accion-escritura" href="#/escritura"><span class="ico" aria-hidden="true">✏️</span><strong>Practicar escritura</strong><span>Ortografía, signos y letra a mano</span><span class="estado">5 tipos de ejercicio</span></a>
 
-      <section class="mini-grid">
-        <div class="mini">
-          <h3>Nivel ${S.nivel}: ${esc(nivelInfo().nombre)}</h3>
-          <p class="small muted">${esc(nivelInfo().meta)}</p>
+        <div class="tile stat"><span class="eyebrow">Racha</span><span class="stat-num">🔥 ${racha}</span><span class="small muted">${racha === 1 ? "día seguido" : "días seguidos"}</span></div>
+        <div class="tile stat"><span class="eyebrow">Puntos</span><span class="stat-num">${S.puntos.toLocaleString("es-MX")}</span><span class="small muted">${S.totales.toLocaleString("es-MX")} ganados en total</span></div>
+        <div class="tile b-nivel">
+          <span class="eyebrow">Nivel ${S.nivel} · ${esc(nivelInfo().nombre)}</span>
+          <p class="small muted" style="margin:4px 0 10px">${esc(nivelInfo().meta)}</p>
           <div class="barra"><i style="width:${(prog / RETOS_PARA_EXAMEN) * 100}%"></i></div>
-          <p class="small" style="margin:6px 0 0">${prog >= RETOS_PARA_EXAMEN ? `<a href="#/examen"><b>¡Ya puedes presentar el examen!</b></a>` : `Completa ${pl(RETOS_PARA_EXAMEN - prog, "reto de hoy más", "retos de hoy más")} para desbloquear el examen.`}</p>
+          <p class="small" style="margin:8px 0 0">${prog >= RETOS_PARA_EXAMEN ? `<a href="#/examen"><b>¡Ya puedes presentar el examen!</b></a>` : `${prog} de ${RETOS_PARA_EXAMEN} retos para el examen.`}</p>
         </div>
-        <div class="mini">
-          <h3>Canje de Robux</h3>
-          <p class="small">${esViernes() ? "<b>¡Hoy es viernes! Puedes canjear.</b>" : `Próximo canje: <b>viernes ${pv.d.getDate()}</b> (${pv.dif === 1 ? "falta 1 día" : `faltan ${pv.dif} días`}).`}${S.examUnlock ? " También tienes un canje por examen aprobado." : ""}</p>
-          <a class="btn btn-sm btn-verde" href="#/robux">Ver mis Robux</a>
+        <div class="tile b-prec">
+          <span class="eyebrow">Precisión</span>
+          <span class="stat-num">${prec !== null ? prec + "%" : "—"}</span>
+          <span class="small muted">${prec !== null ? "de aciertos al primer intento" : "Aquí verás qué tan preciso eres."}</span>
+          ${ul ? `<span class="small">Última lectura: <b>${ul.prec}%</b> en «${esc(ul.titulo)}»</span>` : ""}
         </div>
-        <div class="mini">
-          <h3>Precisión</h3>
-          <p class="small">${S.intentos ? `Aciertos al primer intento: <b>${Math.round((S.aciertos / S.intentos) * 100)}%</b> de ${S.intentos} ejercicios.` : "Aquí verás qué tan preciso eres al escribir y leer."}</p>
-          ${ultimaLectura()}
-        </div>
-      </section>`;
-    $("#oir-pdd").onclick = () => hablar(`${p.p}. ${p.def} Por ejemplo: ${p.ej}`, 0.85);
+
+        <a class="tile b-robux" href="#/robux">
+          <div>
+            <span class="eyebrow">Mis Robux</span>
+            <span class="stat-num">R$ ${robux()}</span>
+            <span class="small">${esViernes() ? "<b>¡Hoy es viernes! Puedes canjear.</b>" : `Próximo canje: <b>viernes ${pv.d.getDate()}</b> · ${pv.dif === 1 ? "falta 1 día" : `faltan ${pv.dif} días`}`}${S.examUnlock ? "<br>Tienes un canje por examen aprobado." : ""}</span>
+          </div>
+          <div class="robux-av">${avImg(esViernes() || S.examUnlock ? "emocionado" : "pensando", 130)}</div>
+        </a>
+        <a class="tile b-monito" href="#/lectura" aria-label="Ir a practicar lectura">${monitoHTML()}</a>
+      </div>`;
+    $("#oir-pdd").onclick = () => reproducirLista([`audio/palabras/palabra-${String(D.palabras.indexOf(p) + 1).padStart(2, "0")}-${slugAudio(p.p)}.mp3`], `${p.p}. ${p.def} Por ejemplo: ${p.ej}`, 0.85);
+    activarMonito(app, true);
   }
   function ultimaLectura() {
     const l = S.lecturas[S.lecturas.length - 1];
@@ -999,52 +1029,188 @@
 
   // ---------- Zona de papás ----------
   let papasOK = false, papasPin = "";
+  // ---------- Reporte para papás ----------
+  const NOMBRES_HAB = { dictado: "Dictado", elige: "Elegir la palabra correcta", corregir: "Corregir oraciones", ordenar: "Ordenar oraciones", "comp-¿Qué pasó?": "Comprensión: ¿qué pasó?", "comp-¿Por qué pasó?": "Comprensión: ¿por qué pasó?", "comp-Idea principal": "Comprensión: idea principal" };
+  const CONSEJO = {
+    dictado: "Dictado: díctele 5 palabras de su nivel en papel y que las revise con el sitio.",
+    elige: "Ortografía: repasen juntos las reglas que aparecen al fallar (b/v, h, acentos).",
+    corregir: "Puntuación: que lea en voz alta cada oración antes de corregirla y revise mayúscula, comas y signos.",
+    ordenar: "Oraciones: que diga la oración en voz alta antes de armarla.",
+    "comp-¿Qué pasó?": "Comprensión: al terminar cada lectura, pídale que le cuente qué pasó con sus palabras.",
+    "comp-¿Por qué pasó?": "Comprensión: pregúntele «¿por qué crees que pasó?» y que busque la frase en el texto.",
+    "comp-Idea principal": "Idea principal: pídale que resuma la lectura en una sola oración."
+  };
+  const diaDe = (iso) => fechaLocal(new Date(iso));
+  function calcularReporte() {
+    const dias = [];
+    for (let i = 13; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); dias.push({ f: fechaLocal(d), d, pts: 0 }); }
+    const idx = Object.fromEntries(dias.map((x, i) => [x.f, i]));
+    for (const e of S.log) if (e.n > 0 && idx[diaDe(e.f)] !== undefined) dias[idx[diaDe(e.f)]].pts += e.n;
+    const sem = new Set(dias.slice(7).map((x) => x.f)), prev = new Set(dias.slice(0, 7).map((x) => x.f));
+    const ejs = (S.ejercicios || []).filter((e) => !e.examen);
+    const pct = (arr) => (arr.length ? Math.round((arr.filter((e) => e.ok).length / arr.length) * 100) : null);
+    const ejSem = ejs.filter((e) => sem.has(diaDe(e.f))), ejPrev = ejs.filter((e) => prev.has(diaDe(e.f)));
+    const hace30 = Date.now() - 30 * 864e5, ej30 = ejs.filter((e) => new Date(e.f).getTime() >= hace30);
+    const habilidades = Object.keys(NOMBRES_HAB).map((k) => { const a = ej30.filter((e) => e.tipo === k); return { k, nombre: NOMBRES_HAB[k], n: a.length, p: pct(a) }; });
+    const fallos = {};
+    for (const e of ej30) if (!e.ok && ["dictado", "elige", "corregir", "ordenar"].includes(e.tipo)) { const key = e.tipo + "|" + e.item; (fallos[key] ||= { item: e.item, tipo: NOMBRES_HAB[e.tipo], n: 0 }).n++; }
+    const repasar = Object.values(fallos).sort((a, b) => b.n - a.n).slice(0, 8);
+    const ult = S.lecturas.slice(-5), lectN = ult.length;
+    const lectPrec = lectN ? Math.round(ult.reduce((s, l) => s + l.prec, 0) / lectN) : null;
+    const ppm = lectN ? Math.round(ult.reduce((s, l) => s + l.ppm, 0) / lectN) : null;
+    const retosSemana = Object.entries(S.retos).filter(([f, r]) => sem.has(f) && r.completado).length;
+    const ptsSemana = dias.slice(7).reduce((s, x) => s + x.pts, 0);
+    const racha = S.racha.ultima === hoy() || S.racha.ultima === ayer() ? S.racha.dias : 0;
+    const precSemana = pct(ejSem), precPrev = pct(ejPrev);
+
+    const frases = [], recs = [];
+    if (!ejs.length && !S.lecturas.length) frases.push("Todavía no hay actividad registrada. En cuanto Andree haga su primer reto, aquí verás cómo va.");
+    else {
+      frases.push(`Completó <b>${pl(retosSemana, "reto de hoy", "retos de hoy")}</b> en los últimos 7 días${retosSemana >= 5 ? ": ¡muy constante!" : retosSemana >= 3 ? "." : ". Conviene que haga el reto casi todos los días."}`);
+      if (precSemana !== null) frases.push(`Al escribir acertó <b>${precSemana}%</b> al primer intento en ${pl(ejSem.length, "ejercicio", "ejercicios")}${precPrev !== null ? (precSemana > precPrev + 2 ? `, mejor que la semana anterior (${precPrev}%)` : precSemana < precPrev - 2 ? `, abajo de la semana anterior (${precPrev}%)` : `, igual que la semana anterior`) : ""}.`);
+      if (lectPrec !== null) frases.push(`Lee en voz alta con <b>${lectPrec}%</b> de precisión y unas <b>${ppm}</b> palabras por minuto${lectPrec >= 95 ? "; lee con cuidado" : lectPrec < 90 ? "; está leyendo con varios errores, conviene bajar el ritmo" : ""}.`);
+      const conDatos = habilidades.filter((h) => h.n >= 3 && h.p !== null);
+      if (conDatos.length >= 2) {
+        const mejor = conDatos.reduce((a, b) => (b.p > a.p ? b : a)), peor = conDatos.reduce((a, b) => (b.p < a.p ? b : a));
+        if (mejor.k !== peor.k) frases.push(`Su punto fuerte: <b>${esc(mejor.nombre.toLowerCase())}</b> (${mejor.p}%). Lo que más le cuesta: <b>${esc(peor.nombre.toLowerCase())}</b> (${peor.p}%).`);
+      }
+      conDatos.filter((h) => h.p < 75).sort((a, b) => a.p - b.p).slice(0, 2).forEach((h) => recs.push(CONSEJO[h.k]));
+      if (lectPrec !== null && lectPrec < 90) recs.push("Lectura: que lea más despacio, señalando cada palabra con el dedo.");
+      if (repasar.length) recs.push(`Palabras para repasar en papel: ${repasar.slice(0, 4).map((x) => `«${esc(x.item)}»`).join(", ")}.`);
+      if (retosSemana < 3) recs.push("Constancia: fijen un horario diario corto (unos 20 minutos) para el reto de hoy.");
+    }
+    const titular = !ejs.length && !S.lecturas.length ? "Aún sin actividad" : retosSemana >= 5 && (precSemana ?? 0) >= 80 ? "¡Va muy bien!" : retosSemana >= 3 ? "Va avanzando" : "Necesita más constancia";
+    const animo = titular === "¡Va muy bien!" ? "orgulloso" : titular === "Va avanzando" ? "guino" : titular === "Aún sin actividad" ? "curioso" : "pensando";
+    return { dias, habilidades, repasar, lectPrec, lectN, ppm, retosSemana, ptsSemana, racha, precSemana, precPrev, nSemana: ejSem.length, frases, recs, titular, animo };
+  }
+
+  // ---------- Gráficas (SVG, un solo color, con tooltip) ----------
+  function graficaBarras(dias) {
+    const W = 520, H = 190, pl_ = 34, pb = 26, pt = 10, max = Math.max(10, ...dias.map((d) => d.pts));
+    const tope = Math.ceil(max / 10) * 10, bw = (W - pl_ - 8) / dias.length;
+    const y = (v) => pt + (H - pt - pb) * (1 - v / tope);
+    const grid = [0, tope / 2, tope].map((v) => `<line x1="${pl_}" x2="${W}" y1="${y(v)}" y2="${y(v)}" class="g-grid"/><text x="${pl_ - 6}" y="${y(v) + 4}" class="g-eje" text-anchor="end">${v}</text>`).join("");
+    const barras = dias.map((d, i) => {
+      const x = pl_ + i * bw + 3, w = bw - 6, h = Math.max(0, H - pb - y(d.pts));
+      const lbl = d.d.toLocaleDateString("es-MX", { weekday: "short", day: "numeric" });
+      return `<g class="g-hit" data-tip="${esc(lbl)}: ${d.pts} puntos"><rect x="${x - 3}" y="${pt}" width="${bw}" height="${H - pt - pb}" fill="transparent"/>${h ? `<path class="g-barra" d="M${x},${H - pb} v${-(h - 4)} q0,-4 4,-4 h${w - 8} q4,0 4,4 v${h - 4} z"/>` : ""}<text x="${x + w / 2}" y="${H - 8}" class="g-eje" text-anchor="middle">${d.d.toLocaleDateString("es-MX", { weekday: "narrow" })}</text></g>`;
+    }).join("");
+    return `<div class="grafica"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Puntos ganados por día en los últimos 14 días">${grid}${barras}</svg></div>
+      <details class="tabla-datos"><summary>Ver datos</summary><table class="tabla"><tbody>${dias.map((d) => `<tr><td>${d.d.toLocaleDateString("es-MX", { weekday: "short", day: "numeric", month: "short" })}</td><td>${d.pts}</td></tr>`).join("")}</tbody></table></details>`;
+  }
+  function graficaHabilidades(hab) {
+    return `<div class="hab">${hab.map((h) => `
+      <div class="hab-fila g-hit" data-tip="${esc(h.nombre)}: ${h.p === null ? "sin intentos" : `${h.p}% de ${h.n}`}">
+        <span class="hab-nom">${esc(h.nombre)}</span>
+        <span class="hab-barra"><i style="width:${h.p ?? 0}%"></i></span>
+        <span class="hab-val">${h.p === null ? "—" : h.p + "%"}<small> ${h.n ? `(${h.n})` : ""}</small></span>
+      </div>`).join("")}</div>`;
+  }
+  function graficaLinea(lects) {
+    if (!lects.length) return `<p class="muted">Sin lecturas todavía.</p>`;
+    const W = 520, H = 190, pl_ = 40, pb = 22, pt = 12, pr = 14, min = 50;
+    const x = (i) => pl_ + (lects.length === 1 ? (W - pl_ - pr) / 2 : (i * (W - pl_ - pr)) / (lects.length - 1));
+    const y = (v) => pt + (H - pt - pb) * (1 - (Math.max(min, v) - min) / (100 - min));
+    const grid = [50, 75, 100].map((v) => `<line x1="${pl_}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" class="g-grid"/><text x="${pl_ - 6}" y="${y(v) + 4}" class="g-eje" text-anchor="end">${v}%</text>`).join("");
+    const pts = lects.map((l, i) => `${x(i)},${y(l.prec)}`).join(" ");
+    const dots = lects.map((l, i) => `<g class="g-hit" data-tip="${esc(l.titulo)} · ${fmtFecha(l.f)}: ${l.prec}% de precisión, ${l.ppm} palabras/min"><circle cx="${x(i)}" cy="${y(l.prec)}" r="14" fill="transparent"/><circle cx="${x(i)}" cy="${y(l.prec)}" r="5" class="g-punto"/></g>`).join("");
+    return `<div class="grafica"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Precisión de las últimas lecturas en voz alta">${grid}<polyline points="${pts}" class="g-linea"/>${dots}</svg></div>
+      <details class="tabla-datos"><summary>Ver datos</summary><table class="tabla"><tbody>${lects.map((l) => `<tr><td>${fmtFecha(l.f)}</td><td>${esc(l.titulo)}</td><td>${l.prec}%</td><td>${l.ppm} p/min</td></tr>`).join("")}</tbody></table></details>`;
+  }
+  function activarTooltips(raiz) {
+    let tip = $("#g-tip");
+    if (!tip) { tip = document.createElement("div"); tip.id = "g-tip"; tip.setAttribute("role", "tooltip"); document.body.appendChild(tip); }
+    $$(".g-hit", raiz).forEach((g) => {
+      g.addEventListener("pointermove", (e) => { tip.textContent = g.dataset.tip; tip.style.opacity = 1; tip.style.left = e.clientX + "px"; tip.style.top = e.clientY - 12 + "px"; });
+      g.addEventListener("pointerleave", () => { tip.style.opacity = 0; });
+    });
+  }
+
   function vistaPapas() {
     if (!papasOK) {
       app.innerHTML = `<section class="card" style="max-width:520px;margin:0 auto"><h1>Zona de papás</h1><p>Aquí se revisan las fotos, se confirman los canjes y se ajustan las reglas.</p><button class="btn btn-azul" id="entrar">Entrar con PIN</button>${S.ajustes.pinHash === PIN_INICIAL ? `<p class="small muted" style="margin-top:12px">El PIN inicial es <b>1234</b>. Cámbialo al entrar.</p>` : ""}</section>`;
       $("#entrar").onclick = () => pedirPin("Escribe el PIN de papás.", (pin) => { papasOK = true; papasPin = pin; vistaPapas(); });
       return;
     }
-    const lect = S.lecturas.slice(-15).reverse();
-    const precProm = S.lecturas.length ? Math.round(S.lecturas.slice(-10).reduce((s, l) => s + l.prec, 0) / Math.min(10, S.lecturas.length)) : null;
-    const retosHechos = Object.values(S.retos).filter((r) => r.completado).length;
+    const R = calcularReporte();
+    const lect = S.lecturas.slice(-12).reverse();
+    const flecha = (a, b) => (a === null || b === null ? "" : a > b + 2 ? `<span class="delta sube">▲ ${a - b} pts vs. semana anterior</span>` : a < b - 2 ? `<span class="delta baja">▼ ${b - a} pts vs. semana anterior</span>` : `<span class="delta">= igual que la semana anterior</span>`);
+    const ahora = new Date().toLocaleString("es-MX", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
     app.innerHTML = `
-      <div class="row" style="justify-content:space-between"><h1 style="margin:0">Zona de papás</h1><button class="btn btn-sm" id="salir">Cerrar sesión</button></div>
-      ${S.ajustes.pinHash === PIN_INICIAL ? `<p class="feedback casi">Cambia el PIN inicial (1234) en Ajustes para que Andree no pueda confirmar canjes por su cuenta.</p>` : ""}
-      <div class="mini-grid">
-        <div class="mini"><h3>Resumen</h3><p class="small">Nivel <b>${S.nivel}</b> (${esc(nivelInfo().nombre)}) · <b>${S.puntos}</b> puntos · <b>${robux()}</b> Robux disponibles · ${S.totales} puntos ganados en total.</p></div>
-        <div class="mini"><h3>Constancia</h3><p class="small"><b>${pl(retosHechos, "reto completado", "retos completados")}</b> · racha de <b>${pl(S.racha.dias, "día", "días")}</b> · ${S.retosNivel}/${RETOS_PARA_EXAMEN} retos para el examen.</p></div>
-        <div class="mini"><h3>Precisión</h3><p class="small">Escritura al primer intento: <b>${S.intentos ? Math.round((S.aciertos / S.intentos) * 100) + "%" : "—"}</b><br>Lectura (últimas 10): <b>${precProm !== null ? precProm + "%" : "—"}</b></p></div>
-      </div>
+      <div class="bento reporte">
+        <header class="tile b-full rep-head">
+          <div>
+            <span class="eyebrow">Zona de papás</span>
+            <h1>Reporte de Andree</h1>
+            <p class="small muted">Actualizado: ${esc(ahora)} · ${nubeEstado === "ok" ? "datos de todos sus dispositivos" : "datos de este dispositivo"}</p>
+          </div>
+          <div class="row no-print">
+            <button class="btn btn-sm btn-vidrio" id="actualizar">↻ Actualizar</button>
+            <button class="btn btn-sm btn-vidrio" id="imprimir">🖨️ Imprimir o guardar PDF</button>
+            <button class="btn btn-sm btn-vidrio" id="salir">Cerrar sesión</button>
+          </div>
+        </header>
+        ${S.ajustes.pinHash === PIN_INICIAL ? `<p class="tile b-full aviso no-print">Cambia el PIN inicial (1234) en <a href="#ajustes">Ajustes</a> para que Andree no pueda confirmar canjes por su cuenta.</p>` : ""}
 
-      <section class="card" style="margin-top:24px"><h2>Fotos por revisar</h2><div id="fotos"><p>Cargando…</p></div></section>
+        <section class="tile b-resumen">
+          <div class="titulo-av">${avImg(R.animo, 110)}<div><span class="eyebrow">Cómo va esta semana</span><h2>${esc(R.titular)}</h2></div></div>
+          <ul class="rep-lista">${R.frases.map((f) => `<li>${f}</li>`).join("")}</ul>
+          ${R.recs.length ? `<h3>Qué conviene practicar</h3><ul class="rep-lista recs">${R.recs.map((f) => `<li>${f}</li>`).join("")}</ul>` : ""}
+        </section>
 
-      <section class="card" style="margin-top:24px"><h2>Respuestas escritas</h2>
-        ${S.respuestas.length ? S.respuestas.slice(-20).reverse().map((r) => `<div style="padding:12px 0;border-bottom:2px solid #E8E1CF"><div class="small muted">${fmtFecha(r.f)} · ${esc(r.titulo)}</div><div class="small"><b>${esc(r.pregunta)}</b></div><p style="margin:4px 0 0">${esc(r.texto)}</p></div>`).join("") : `<p class="muted">Aún no hay respuestas.</p>`}
-      </section>
+        <div class="tile stat"><span class="eyebrow">Nivel</span><span class="stat-num">${S.nivel}</span><span class="small muted">${esc(nivelInfo().nombre)} · ${S.retosNivel}/${RETOS_PARA_EXAMEN} retos para el examen</span></div>
+        <div class="tile stat"><span class="eyebrow">Retos esta semana</span><span class="stat-num">${R.retosSemana}<small>/7</small></span><span class="small muted">Racha actual: ${pl(R.racha, "día", "días")}</span></div>
+        <div class="tile stat"><span class="eyebrow">Escritura · 1er intento</span><span class="stat-num">${R.precSemana !== null ? R.precSemana + "%" : "—"}</span>${flecha(R.precSemana, R.precPrev)}<span class="small muted">${pl(R.nSemana, "ejercicio", "ejercicios")} esta semana</span></div>
+        <div class="tile stat"><span class="eyebrow">Lectura · precisión</span><span class="stat-num">${R.lectPrec !== null ? R.lectPrec + "%" : "—"}</span><span class="small muted">${R.lectPrec !== null ? `promedio de las últimas ${R.lectN}` : "Sin lecturas todavía"}</span></div>
+        <div class="tile stat"><span class="eyebrow">Palabras por minuto</span><span class="stat-num">${R.ppm ?? "—"}</span><span class="small muted">${R.ppm ? "promedio de sus últimas lecturas" : "Sin lecturas todavía"}</span></div>
+        <div class="tile stat"><span class="eyebrow">Puntos esta semana</span><span class="stat-num">${R.ptsSemana.toLocaleString("es-MX")}</span><span class="small muted">${robux()} Robux disponibles · ${S.puntos} pts</span></div>
 
-      <section class="card" style="margin-top:24px"><h2>Lectura en voz alta</h2>
-        ${lect.length ? `<div class="tabla-wrap"><table class="tabla"><thead><tr><th>Fecha</th><th>Lectura</th><th>Precisión</th><th>Errores</th><th>Palabras/min</th></tr></thead><tbody>${lect.map((l) => `<tr><td>${fmtFecha(l.f)}</td><td>${esc(l.titulo)}</td><td><b>${l.prec}%</b></td><td>${l.errores >= 6 ? "5+" : l.errores}</td><td>${l.ppm}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Sin lecturas todavía.</p>`}
-      </section>
+        <section class="tile b-mitad">
+          <h3>Puntos por día</h3><p class="small muted">Últimos 14 días</p>
+          ${graficaBarras(R.dias)}
+        </section>
+        <section class="tile b-mitad">
+          <h3>Precisión por habilidad</h3><p class="small muted">Aciertos al primer intento · últimos 30 días</p>
+          ${graficaHabilidades(R.habilidades)}
+        </section>
+        <section class="tile b-mitad">
+          <h3>Precisión al leer en voz alta</h3><p class="small muted">Últimas ${Math.min(10, S.lecturas.length) || 10} lecturas</p>
+          ${graficaLinea(S.lecturas.slice(-10))}
+        </section>
+        <section class="tile b-mitad">
+          <h3>Para repasar</h3><p class="small muted">Lo que más se le ha dificultado en los últimos 30 días</p>
+          ${R.repasar.length ? `<ul class="repasar">${R.repasar.map((x) => `<li><span>${esc(x.item)}</span><span class="small muted">${x.tipo} · ${pl(x.n, "error", "errores")}</span></li>`).join("")}</ul>` : `<p class="muted">Nada pendiente por ahora. ✨</p>`}
+        </section>
 
-      <section class="card" style="margin-top:24px"><h2>Exámenes y canjes</h2>
-        <div class="tabla-wrap"><table class="tabla"><thead><tr><th>Fecha</th><th>Evento</th><th>Detalle</th></tr></thead><tbody>
-          ${[...S.examenes.map((e) => ({ f: e.f, ev: `Examen nivel ${e.nivel}`, d: `${e.aciertos}/10 · ${e.enCurso ? "sin terminar" : e.aprobado ? "aprobado" : "no aprobado"}` })), ...S.canjes.map((c) => ({ f: c.f, ev: "Canje", d: `${c.robux} Robux (${c.puntos} pts) · ${c.motivo}` }))].sort((a, b) => b.f.localeCompare(a.f)).map((x) => `<tr><td>${fmtFecha(x.f)}</td><td>${x.ev}</td><td>${esc(x.d)}</td></tr>`).join("") || `<tr><td colspan="3" class="muted">Sin registros.</td></tr>`}
-        </tbody></table></div>
-      </section>
+        <section class="tile b-full"><h2>Fotos por revisar</h2><div id="fotos"><p>Cargando…</p></div></section>
 
-      <section class="card" style="margin-top:24px"><h2>Ajustes</h2>
-        <div class="ajuste"><label for="a-tasa"><b>Puntos por 1 Robux</b></label><input id="a-tasa" type="number" min="1" max="1000" value="${S.ajustes.tasa}"><button class="btn btn-sm" id="g-tasa">Guardar</button></div>
-        <div class="ajuste"><label for="a-pin"><b>Nuevo PIN</b></label><input id="a-pin" type="password" inputmode="numeric" maxlength="8" placeholder="4 a 8 dígitos"><button class="btn btn-sm" id="g-pin">Cambiar PIN</button></div>
-        <div class="ajuste"><label for="a-nivel"><b>Nivel actual</b></label><select id="a-nivel" class="btn btn-sm">${D.niveles.map((n) => `<option value="${n.n}" ${n.n === S.nivel ? "selected" : ""}>${n.n} · ${esc(n.nombre)}</option>`).join("")}</select><button class="btn btn-sm" id="g-nivel">Cambiar nivel</button></div>
-        <div class="ajuste"><label for="a-pts"><b>Ajustar puntos</b></label><input id="a-pts" type="number" placeholder="+10 o -10"><input id="a-mot" placeholder="Motivo" style="width:200px"><button class="btn btn-sm" id="g-pts">Aplicar</button></div>
-      </section>
+        <section class="tile b-mitad"><h2>Respuestas escritas</h2>
+          <div class="scroll">${S.respuestas.length ? S.respuestas.slice(-20).reverse().map((r) => `<div class="resp"><div class="small muted">${fmtFecha(r.f)} · ${esc(r.titulo)}</div><div class="small"><b>${esc(r.pregunta)}</b></div><p>${esc(r.texto)}</p></div>`).join("") : `<p class="muted">Aún no hay respuestas.</p>`}</div>
+        </section>
+        <section class="tile b-mitad"><h2>Lectura en voz alta</h2>
+          ${lect.length ? `<div class="tabla-wrap scroll"><table class="tabla"><thead><tr><th>Fecha</th><th>Lectura</th><th>Precisión</th><th>Errores</th><th>Pal./min</th></tr></thead><tbody>${lect.map((l) => `<tr><td>${fmtFecha(l.f)}</td><td>${esc(l.titulo)}</td><td><b>${l.prec}%</b></td><td>${l.errores >= 6 ? "5+" : l.errores}</td><td>${l.ppm}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Sin lecturas todavía.</p>`}
+        </section>
 
-      <section class="card" style="margin-top:24px"><h2>Respaldo</h2>
-        <p class="small muted">El progreso se guarda en la nube y en cada dispositivo. Si quieres, descarga un respaldo de vez en cuando (las fotos no se incluyen).</p>
-        <div class="row"><button class="btn btn-sm" id="exp">Descargar respaldo</button><label class="btn btn-sm">Restaurar respaldo<input type="file" id="imp" accept="application/json" hidden></label><button class="btn btn-sm btn-rojo" id="reset">Borrar todo el progreso</button></div>
-      </section>`;
+        <section class="tile b-full"><h2>Exámenes y canjes</h2>
+          <div class="tabla-wrap"><table class="tabla"><thead><tr><th>Fecha</th><th>Evento</th><th>Detalle</th></tr></thead><tbody>
+            ${[...S.examenes.map((e) => ({ f: e.f, ev: `Examen nivel ${e.nivel}`, d: `${e.aciertos}/10 · ${e.enCurso ? "sin terminar" : e.aprobado ? "aprobado" : "no aprobado"}` })), ...S.canjes.map((c) => ({ f: c.f, ev: "Canje", d: `${c.robux} Robux (${c.puntos} pts) · ${c.motivo}` }))].sort((a, b) => b.f.localeCompare(a.f)).map((x) => `<tr><td>${fmtFecha(x.f)}</td><td>${x.ev}</td><td>${esc(x.d)}</td></tr>`).join("") || `<tr><td colspan="3" class="muted">Sin registros.</td></tr>`}
+          </tbody></table></div>
+        </section>
 
+        <section class="tile b-mitad no-print" id="ajustes"><h2>Ajustes</h2>
+          <div class="ajuste"><label for="a-tasa">Puntos por 1 Robux</label><input id="a-tasa" type="number" min="1" max="1000" value="${S.ajustes.tasa}"><button class="btn btn-sm btn-vidrio" id="g-tasa">Guardar</button></div>
+          <div class="ajuste"><label for="a-pin">Nuevo PIN</label><input id="a-pin" type="password" inputmode="numeric" maxlength="8" placeholder="4 a 8 dígitos"><button class="btn btn-sm btn-vidrio" id="g-pin">Cambiar PIN</button></div>
+          <div class="ajuste"><label for="a-nivel">Nivel actual</label><select id="a-nivel">${D.niveles.map((n) => `<option value="${n.n}" ${n.n === S.nivel ? "selected" : ""}>${n.n} · ${esc(n.nombre)}</option>`).join("")}</select><button class="btn btn-sm btn-vidrio" id="g-nivel">Cambiar nivel</button></div>
+          <div class="ajuste"><label for="a-pts">Ajustar puntos</label><input id="a-pts" type="number" placeholder="+10 o -10"><input id="a-mot" placeholder="Motivo" class="ancho"><button class="btn btn-sm btn-vidrio" id="g-pts">Aplicar</button></div>
+        </section>
+        <section class="tile b-mitad no-print"><h2>Respaldo</h2>
+          <p class="small muted">El progreso se guarda en la nube y en cada dispositivo. Si quieres, descarga un respaldo de vez en cuando (las fotos no se incluyen).</p>
+          <div class="row"><button class="btn btn-sm btn-vidrio" id="exp">Descargar respaldo</button><label class="btn btn-sm btn-vidrio">Restaurar respaldo<input type="file" id="imp" accept="application/json" hidden></label><button class="btn btn-sm btn-rojo" id="reset">Borrar todo el progreso</button></div>
+        </section>
+      </div>`;
+    activarTooltips(app);
+    $("#actualizar").onclick = async () => { $("#actualizar").disabled = true; await sincronizar(); vistaPapas(); toast("Reporte actualizado."); };
+    $("#imprimir").onclick = () => window.print();
     $("#salir").onclick = () => { papasOK = false; papasPin = ""; location.hash = "#/"; };
     $("#g-tasa").onclick = () => { const v = Math.round(+$("#a-tasa").value); if (v >= 1 && v <= 1000) { S.ajustes.tasa = v; guardar(); toast("Tasa guardada."); vistaPapas(); } else toast("Escribe un número entre 1 y 1000."); };
     $("#g-pin").onclick = async () => { const v = $("#a-pin").value.trim(); if (/^\d{4,8}$/.test(v)) { S.ajustes.pinHash = await hashPin(v); papasPin = v; guardar(); toast("PIN actualizado en todos los dispositivos."); vistaPapas(); } else toast("El PIN debe tener de 4 a 8 números."); };

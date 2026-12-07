@@ -50,6 +50,10 @@ for (const id of D.audiosLectura || []) {
   if (!l) err(`Audio de lectura sin lectura: ${id}`);
   else if (!existsSync(join(SRC, "audio", `lectura-n${l.nivel}-${id}.mp3`))) err(`Falta el audio audio/lectura-n${l.nivel}-${id}.mp3`);
 }
+// Audios grabados de dictado (palabra y oración) y de la palabra del día
+const slugA = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+for (const n of niveles) D.dictado[n].forEach((x, i) => { const b = `dictado-n${n}-${String(i + 1).padStart(2, "0")}-${slugA(x.w)}`; for (const f of [b, b + "-oracion"]) if (!existsSync(join(SRC, "audio", "dictado", f + ".mp3"))) err(`Falta audio/dictado/${f}.mp3`); });
+D.palabras.forEach((p, i) => { const f = `palabra-${String(i + 1).padStart(2, "0")}-${slugA(p.p)}.mp3`; if (!existsSync(join(SRC, "audio", "palabras", f))) err(`Falta audio/palabras/${f}`); });
 // Cada emoción que usa la app debe tener su imagen en src/avatar/
 const appSrc = readFileSync(join(SRC, "app.js"), "utf8");
 const emociones = JSON.parse(/const EMOCIONES = (\[[^\]]+\])/.exec(appSrc)[1]);
