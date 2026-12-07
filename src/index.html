@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cut">
+  <title>Retos de Andree</title>
+  <meta name="description" content="Retos diarios de lectura y escritura para Andree.">
+  <meta name="theme-color" content="#1F3B8F">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=__VERSION__">
+</head>
+<body>
+  <header class="topbar">
+    <a href="#/" class="brand" aria-label="Ir al inicio">
+      <span class="brand-mark" aria-hidden="true">A</span>
+      <span class="brand-text">Retos de Andree</span>
+    </a>
+    <nav class="chips" aria-label="Tu progreso">
+      <span class="chip" id="chip-nivel" title="Tu nivel"></span>
+      <span class="chip chip-pts" id="chip-pts" title="Tus puntos"></span>
+      <a class="chip chip-robux" id="chip-robux" href="#/robux" title="Tus Robux"></a>
+    </nav>
+  </header>
+
+  <main id="app" tabindex="-1"></main>
+
+  <footer class="pie">
+    <a href="#/papas">Zona de papás</a>
+    <span aria-hidden="true">·</span>
+    <span id="nube">Tu progreso se guarda en este dispositivo.</span>
+  </footer>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="modal" class="modal" hidden></div>
+
+  <script src="data.js?v=__VERSION__"></script>
+  <script src="sync.js?v=__VERSION__"></script>
+  <script src="app.js?v=__VERSION__"></script>
+</body>
+</html>

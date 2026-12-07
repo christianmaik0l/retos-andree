@@ -1,0 +1,10 @@
+{
+  "name": "Retos de Andree",
+  "short_name": "Retos Andree",
+  "lang": "es-MX",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFF7E8",
+  "theme_color": "#1F3B8F",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

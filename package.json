@@ -1,0 +1,13 @@
+{
+  "name": "retos-andree",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Retos diarios de lectura y escritura para Andree",
+  "type": "module",
+  "dependencies": {
+    "@netlify/blobs": "^8.1.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  }
+}
