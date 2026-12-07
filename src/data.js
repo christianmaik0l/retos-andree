@@ -310,7 +310,7 @@ window.DATA = {
   ],
 
   // Lecturas con audio grabado en audio/lectura-n{nivel}-{id}.mp3 (las demás usan la voz del navegador).
-  audiosLectura: ["globo", "tortuga", "lonchera", "canelo", "volcan", "ballenas", "partido", "letrero", "faro", "mapache", "agua"],
+  audiosLectura: ["globo", "tortuga", "lonchera", "huerto", "canelo", "volcan", "ballenas", "partido", "letrero", "faro", "mapache", "agua"],
 
   papel: {
     1: [
