@@ -397,3 +397,14 @@ table.tabla { width: 100%; border-collapse: collapse; font-size: .93rem; }
   .bento { gap: 10px; }
   .scroll { max-height: none; overflow: visible; }
 }
+
+/* ---------- Terminar ejercicio ---------- */
+.aviso-guardar { padding: 10px 14px; border-radius: 14px; background: rgba(18,161,80,.12); font-weight: 700; }
+.reflexion fieldset { border: 0; padding: 0; margin: 0 0 16px; }
+.reflexion legend { font-family: var(--titulo); font-weight: 600; font-size: 1.12rem; margin-bottom: 8px; }
+.chips-op { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.chip-op { padding: 7px 13px; border-radius: 999px; border: 1px solid var(--linea); background: rgba(255,255,255,.85); font-weight: 700; font-size: .92rem; cursor: pointer; }
+.chip-op[aria-pressed="true"] { background: linear-gradient(135deg, var(--indigo), var(--violeta)); color: #fff; border-color: transparent; }
+.campo.campo-sm { min-height: 46px; font-size: 1rem; font-weight: 600; padding: 8px 12px; }
+.modal-box:has(.reflexion) { width: min(620px, 100%); }
+#ref-msg { color: var(--rojo); font-weight: 800; min-height: 1em; margin: 0 0 8px; }

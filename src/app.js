@@ -40,7 +40,7 @@
   const BASE = {
     v: 1, puntos: 0, totales: 0, nivel: 1, nivelMax: 1, retosNivel: 0,
     racha: { ultima: null, dias: 0 }, retos: {}, lecturas: [], respuestas: [], canjes: [], examenes: [],
-    examUnlock: false, hechas: {}, log: [], ejercicios: [], aciertos: 0, intentos: 0,
+    examUnlock: false, hechas: {}, log: [], ejercicios: [], reflexiones: [], aciertos: 0, intentos: 0,
     epoca: 0, tsEsc: 0,
     ajustes: { tasa: 20, pinHash: PIN_INICIAL }
   };
@@ -388,7 +388,7 @@
       if (i >= items.length) return onFin(res);
       app.innerHTML = `
         <div class="ej-head">
-          <a class="btn btn-sm" href="${salir}">← Salir</a>
+          <button class="btn btn-sm btn-naranja" data-terminar title="Guarda tu avance y termina por hoy">■ Terminar ejercicio</button>
           <div class="progreso">
             <div class="small muted"><b>${esc(titulo)}</b> · ${modo === "examen" ? "parte" : "paso"} ${i + 1} de ${items.length}${modo === "examen" ? " · sin segundas oportunidades" : ""}</div>
             <div class="barra" role="progressbar" aria-valuemin="0" aria-valuemax="${items.length}" aria-valuenow="${i}"><i style="width:${(i / items.length) * 100}%"></i></div>
@@ -721,6 +721,50 @@
     }
   };
 
+  // ---------- Terminar ejercicio: tres preguntas y se guarda el avance ----------
+  const OPCIONES_REFLEXION = ["El dictado", "Elegir la palabra correcta", "Corregir oraciones", "Ordenar oraciones", "Leer en voz alta", "Las preguntas de la lectura", "Escribir mi respuesta", "La hoja en papel"];
+  function reflexionDeHoy() { const f = hoy(); return [...(S.reflexiones || [])].reverse().find((r) => diaLocal(r.f) === f); }
+  function terminarEjercicio() {
+    callar();
+    const previa = reflexionDeHoy() || {};
+    const enExamen = /^#\/examen/.test(location.hash) && $(".ej-card");
+    const chips = (nombre, sel) => `<div class="chips-op" role="group" data-grupo="${nombre}">${OPCIONES_REFLEXION.map((o) => `<button type="button" class="chip-op" aria-pressed="${sel === o}">${esc(o)}</button>`).join("")}</div>`;
+    modal(`
+      <div class="titulo-av">${avImg("alivio", 100)}<div><span class="eyebrow">Terminar ejercicio</span><h2>¡Buen trabajo, Andree!</h2></div></div>
+      <p class="aviso-guardar">💾 Aquí <b>se guardará tu avance</b>. Antes de irte, contesta tres preguntas.</p>
+      ${enExamen ? `<p class="small muted">Si terminas ahora, el examen de hoy cuenta con lo que llevas y no se puede retomar hasta mañana.</p>` : ""}
+      <form id="reflexion" class="reflexion" novalidate>
+        <fieldset><legend>1. ¿Qué fue lo que se te hizo más fácil?</legend>${chips("facil", previa.facil)}
+          <input class="campo campo-sm" name="facilTxt" maxlength="200" placeholder="Cuéntame más (si quieres)" value="${esc(previa.facilTxt || "")}"></fieldset>
+        <fieldset><legend>2. ¿Qué se te hizo más difícil?</legend>${chips("dificil", previa.dificil)}
+          <input class="campo campo-sm" name="dificilTxt" maxlength="200" placeholder="Cuéntame más (si quieres)" value="${esc(previa.dificilTxt || "")}"></fieldset>
+        <fieldset><legend>3. ¿De qué estás agradecido hoy?</legend>
+          <textarea class="campo campo-sm" name="gracias" maxlength="300" rows="2" placeholder="Hoy estoy agradecido por…">${esc(previa.gracias || "")}</textarea></fieldset>
+        <p class="small" id="ref-msg" role="alert"></p>
+        <div class="row"><button class="btn btn-verde" type="submit">💾 Guardar y terminar</button><button class="btn" type="button" id="ref-no">Seguir practicando</button></div>
+      </form>`, (box, cerrar) => {
+      $$(".chips-op", box).forEach((g) => $$(".chip-op", g).forEach((b) => (b.onclick = () => { $$(".chip-op", g).forEach((x) => x.setAttribute("aria-pressed", x === b && x.getAttribute("aria-pressed") !== "true")); })));
+      $("#ref-no", box).onclick = cerrar;
+      $("#reflexion", box).onsubmit = async (e) => {
+        e.preventDefault();
+        const f = e.target, elegido = (g) => $(`[data-grupo="${g}"] [aria-pressed="true"]`, box)?.textContent || "";
+        const r = { facil: elegido("facil"), facilTxt: f.facilTxt.value.trim(), dificil: elegido("dificil"), dificilTxt: f.dificilTxt.value.trim(), gracias: f.gracias.value.trim() };
+        const falta = !(r.facil || r.facilTxt) ? "Dime qué se te hizo más fácil." : !(r.dificil || r.dificilTxt) ? "Dime qué se te hizo más difícil." : contarPalabras(r.gracias) < 2 ? "Escribe de qué estás agradecido hoy." : "";
+        if (falta) { $("#ref-msg", box).textContent = falta; return; }
+        (S.reflexiones ||= []).push({ id: nuevoId(), f: new Date().toISOString(), ...r });
+        const primera = !previa.f;
+        guardar();
+        if (primera) sumar(5, "Reflexión del día", `reflexion-${hoy()}`);
+        $("#reflexion", box).innerHTML = `<p class="aviso-guardar">⏳ Guardando tu avance…</p>`;
+        if (NUBE) await sincronizar();
+        cerrar();
+        festejar("orgulloso", "¡Tu avance quedó guardado!", nubeEstado === "sin-conexion" ? "Se subirá a la nube en cuanto haya internet." : "Nos vemos en el próximo reto.");
+        location.hash = "#/";
+      };
+    });
+  }
+  document.addEventListener("click", (e) => { const b = e.target.closest("[data-terminar]"); if (b) { e.preventDefault(); terminarEjercicio(); } });
+
   // ---------- Vistas ----------
   let limpiar = [];
   let nivelPractica = null;
@@ -843,7 +887,7 @@
           <h1>¡Reto de hoy completado!</h1>
           <p>Ganaste <b>${r.pts} puntos</b> hoy en el reto. Acertaste ${r.aciertos} de ${r.total} al primer intento.</p>
           <p class="muted">Mañana habrá un reto nuevo. Mientras tanto, puedes seguir practicando.</p>
-          <div class="row" style="justify-content:center"><a class="btn btn-amarillo" href="#/lectura">Practicar lectura</a><a class="btn" href="#/escritura">Practicar escritura</a></div>
+          <div class="row" style="justify-content:center"><a class="btn btn-amarillo" href="#/lectura">Practicar lectura</a><a class="btn" href="#/escritura">Practicar escritura</a><button class="btn btn-naranja" data-terminar>■ Terminar ejercicio</button></div>
         </section>`;
       return;
     }
@@ -951,7 +995,7 @@
         ${t ? `<p style="font-size:1.25rem">Aciertos al primer intento: <b>${a} de ${t}</b></p>` : ""}
         <p>Puntos ganados: <b>${p}</b></p>
         <p class="muted">${t && a / t >= 0.8 ? "¡Muy preciso! Así se hace." : "Cada error es una pista para mejorar. ¡Inténtalo otra vez!"}</p>
-        <div class="row" style="justify-content:center"><a class="btn btn-azul" href="${otra}" id="otra">Otra vez</a><a class="btn" href="${volver}">Volver</a><a class="btn" href="#/">Inicio</a></div>
+        <div class="row" style="justify-content:center"><a class="btn btn-azul" href="${otra}" id="otra">Otra vez</a><a class="btn" href="${volver}">Volver</a><button class="btn btn-naranja" data-terminar>■ Terminar ejercicio</button></div>
       </section>`;
     $("#otra").onclick = (e) => { if (location.hash === otra) { e.preventDefault(); ruta(); } };
   }
@@ -1062,7 +1106,7 @@
               <h1>${reg.aprobado ? "¡Aprobaste!" : "Casi lo logras"}</h1>
               <p style="font-size:1.3rem">Obtuviste <b>${reg.aciertos} de 10</b>.</p>
               <p>${reg.aprobado ? `${extra} Además, desbloqueaste un canje de Robux.` : `Necesitas ${APROBAR}. Practica un poco más y vuelve a intentarlo mañana.`}</p>
-              <div class="row" style="justify-content:center">${reg.aprobado ? `<a class="btn btn-verde" href="#/robux">Canjear Robux</a>` : `<a class="btn btn-azul" href="#/escritura">Practicar</a>`}<a class="btn" href="#/">Inicio</a></div>
+              <div class="row" style="justify-content:center">${reg.aprobado ? `<a class="btn btn-verde" href="#/robux">Canjear Robux</a>` : `<a class="btn btn-azul" href="#/escritura">Practicar</a>`}<button class="btn btn-naranja" data-terminar>■ Terminar ejercicio</button></div>
             </section>`;
         }
       });
@@ -1225,6 +1269,10 @@
         </section>
 
         <section class="tile b-full"><h2>Fotos por revisar</h2><div id="fotos"><p>Cargando…</p></div></section>
+
+        <section class="tile b-full"><h2>Lo que dijo Andree al terminar</h2>
+          ${(S.reflexiones || []).length ? `<div class="tabla-wrap scroll"><table class="tabla"><thead><tr><th>Fecha</th><th>Más fácil</th><th>Más difícil</th><th>Agradecido por</th></tr></thead><tbody>${[...S.reflexiones].reverse().slice(0, 20).map((r) => `<tr><td>${fmtFecha(r.f)}</td><td>${esc([r.facil, r.facilTxt].filter(Boolean).join(": "))}</td><td>${esc([r.dificil, r.dificilTxt].filter(Boolean).join(": "))}</td><td>${esc(r.gracias)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Cuando Andree presione «Terminar ejercicio», aquí aparecerán sus respuestas.</p>`}
+        </section>
 
         <section class="tile b-mitad"><h2>Respuestas escritas</h2>
           <div class="scroll">${S.respuestas.length ? S.respuestas.slice(-20).reverse().map((r) => `<div class="resp"><div class="small muted">${fmtFecha(r.f)} · ${esc(r.titulo)}</div><div class="small"><b>${esc(r.pregunta)}</b></div><p>${esc(r.texto)}</p></div>`).join("") : `<p class="muted">Aún no hay respuestas.</p>`}</div>
