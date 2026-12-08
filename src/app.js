@@ -722,35 +722,38 @@
   };
 
   // ---------- Terminar ejercicio: tres preguntas y se guarda el avance ----------
-  const OPCIONES_REFLEXION = ["El dictado", "Elegir la palabra correcta", "Corregir oraciones", "Ordenar oraciones", "Leer en voz alta", "Las preguntas de la lectura", "Escribir mi respuesta", "La hoja en papel"];
+  const PREGUNTAS_REFLEXION = [
+    { k: "facil", q: "1. ¿Qué fue lo que se te hizo más fácil?", ph: "Lo más fácil fue…", falta: "Escribe qué se te hizo más fácil." },
+    { k: "dificil", q: "2. ¿Qué se te hizo más difícil?", ph: "Lo más difícil fue…", falta: "Escribe qué se te hizo más difícil." },
+    { k: "gracias", q: "3. ¿De qué estás agradecido hoy?", ph: "Hoy estoy agradecido por…", falta: "Escribe de qué estás agradecido hoy." }
+  ];
+  const MIN_PAL_REFLEXION = 3;
   function reflexionDeHoy() { const f = hoy(); return [...(S.reflexiones || [])].reverse().find((r) => diaLocal(r.f) === f); }
   function terminarEjercicio() {
     callar();
     const previa = reflexionDeHoy() || {};
     const enExamen = /^#\/examen/.test(location.hash) && $(".ej-card");
-    const chips = (nombre, sel) => `<div class="chips-op" role="group" data-grupo="${nombre}">${OPCIONES_REFLEXION.map((o) => `<button type="button" class="chip-op" aria-pressed="${sel === o}">${esc(o)}</button>`).join("")}</div>`;
     modal(`
       <div class="titulo-av">${avImg("alivio", 100)}<div><span class="eyebrow">Terminar ejercicio</span><h2>¡Buen trabajo, Andree!</h2></div></div>
-      <p class="aviso-guardar">💾 Aquí <b>se guardará tu avance</b>. Antes de irte, contesta tres preguntas.</p>
+      <p class="aviso-guardar">💾 Aquí <b>se guardará tu avance</b>. Antes de irte, escribe tus respuestas a estas tres preguntas.</p>
       ${enExamen ? `<p class="small muted">Si terminas ahora, el examen de hoy cuenta con lo que llevas y no se puede retomar hasta mañana.</p>` : ""}
       <form id="reflexion" class="reflexion" novalidate>
-        <fieldset><legend>1. ¿Qué fue lo que se te hizo más fácil?</legend>${chips("facil", previa.facil)}
-          <input class="campo campo-sm" name="facilTxt" maxlength="200" placeholder="Cuéntame más (si quieres)" value="${esc(previa.facilTxt || "")}"></fieldset>
-        <fieldset><legend>2. ¿Qué se te hizo más difícil?</legend>${chips("dificil", previa.dificil)}
-          <input class="campo campo-sm" name="dificilTxt" maxlength="200" placeholder="Cuéntame más (si quieres)" value="${esc(previa.dificilTxt || "")}"></fieldset>
-        <fieldset><legend>3. ¿De qué estás agradecido hoy?</legend>
-          <textarea class="campo campo-sm" name="gracias" maxlength="300" rows="2" placeholder="Hoy estoy agradecido por…">${esc(previa.gracias || "")}</textarea></fieldset>
+        ${PREGUNTAS_REFLEXION.map((p) => `<fieldset><legend><label for="ref-${p.k}">${p.q}</label></legend>
+          <textarea class="campo campo-sm" id="ref-${p.k}" name="${p.k}" maxlength="300" rows="2" placeholder="${p.ph}" spellcheck="false">${esc([previa[p.k], previa[p.k + "Txt"]].filter(Boolean).join(". "))}</textarea>
+          <span class="small muted cuenta" data-de="${p.k}"></span></fieldset>`).join("")}
         <p class="small" id="ref-msg" role="alert"></p>
         <div class="row"><button class="btn btn-verde" type="submit">💾 Guardar y terminar</button><button class="btn" type="button" id="ref-no">Seguir practicando</button></div>
       </form>`, (box, cerrar) => {
-      $$(".chips-op", box).forEach((g) => $$(".chip-op", g).forEach((b) => (b.onclick = () => { $$(".chip-op", g).forEach((x) => x.setAttribute("aria-pressed", x === b && x.getAttribute("aria-pressed") !== "true")); })));
+      const contar = () => PREGUNTAS_REFLEXION.forEach((p) => { const n = contarPalabras($(`#ref-${p.k}`, box).value); const el = $(`[data-de="${p.k}"]`, box); el.textContent = n >= MIN_PAL_REFLEXION ? "✓" : `Escribe al menos ${MIN_PAL_REFLEXION} palabras (llevas ${n}).`; el.classList.toggle("ok", n >= MIN_PAL_REFLEXION); }); $("#ref-msg", box).textContent = "";
+      $$("textarea", box).forEach((t) => (t.oninput = contar)); contar();
+      $("#ref-facil", box).focus();
       $("#ref-no", box).onclick = cerrar;
       $("#reflexion", box).onsubmit = async (e) => {
         e.preventDefault();
-        const f = e.target, elegido = (g) => $(`[data-grupo="${g}"] [aria-pressed="true"]`, box)?.textContent || "";
-        const r = { facil: elegido("facil"), facilTxt: f.facilTxt.value.trim(), dificil: elegido("dificil"), dificilTxt: f.dificilTxt.value.trim(), gracias: f.gracias.value.trim() };
-        const falta = !(r.facil || r.facilTxt) ? "Dime qué se te hizo más fácil." : !(r.dificil || r.dificilTxt) ? "Dime qué se te hizo más difícil." : contarPalabras(r.gracias) < 2 ? "Escribe de qué estás agradecido hoy." : "";
-        if (falta) { $("#ref-msg", box).textContent = falta; return; }
+        const f = e.target;
+        const r = Object.fromEntries(PREGUNTAS_REFLEXION.map((p) => [p.k, f[p.k].value.trim()]));
+        const pend = PREGUNTAS_REFLEXION.find((p) => contarPalabras(r[p.k]) < MIN_PAL_REFLEXION);
+        if (pend) { $("#ref-msg", box).textContent = pend.falta; $(`#ref-${pend.k}`, box).focus(); return; }
         (S.reflexiones ||= []).push({ id: nuevoId(), f: new Date().toISOString(), ...r });
         const primera = !previa.f;
         guardar();

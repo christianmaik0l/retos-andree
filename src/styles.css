@@ -408,3 +408,6 @@ table.tabla { width: 100%; border-collapse: collapse; font-size: .93rem; }
 .campo.campo-sm { min-height: 46px; font-size: 1rem; font-weight: 600; padding: 8px 12px; }
 .modal-box:has(.reflexion) { width: min(620px, 100%); }
 #ref-msg { color: var(--rojo); font-weight: 800; min-height: 1em; margin: 0 0 8px; }
+.reflexion textarea.campo { min-height: 70px; }
+.reflexion .cuenta { display: block; margin-top: 4px; }
+.reflexion .cuenta.ok { color: var(--verde); font-weight: 800; }
